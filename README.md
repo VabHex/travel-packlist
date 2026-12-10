@@ -4,12 +4,14 @@ A packing checklist for trips that works on phones, tablets and computers. Tick 
 
 **Open the app:** https://vabhex.github.io/travel-packlist/
 
-Version 1.0.0, updated 10/12/2026.
+Version 1.1.0, updated 10/12/2026.
 
 ## Features
 
 - Tick boxes, grouped into categories, with a big packed count and progress bar.
 - Add, rename and delete items and categories. Set a quantity, or star an item as essential.
+- Mark an item **not needed** for this trip (the circle-with-a-line button on each item). It stays on the list, struck through, but drops out of the counts and the Still to pack panel. **Uncheck everything** clears these marks for the next trip.
+- **Arrange** mode: drag the handles, use the arrow keys, or press the up and down buttons to reorder categories and the items within them.
 - A **Still to pack** panel: a sidebar on large screens, and a bottom banner on phones that opens the remaining items.
 - Search, All / To pack / Packed filters, Undo after deletes, collapsible categories.
 - Trip name, departure date and countdown.
@@ -99,13 +101,13 @@ Give each person their own profile name. If they have their own GitHub account w
   "version": 1,
   "updated": "2026-12-10T09:40:00.000Z",
   "trip": {"name": "Weekend away", "depart": "2027-01-15", "t": 0},
-  "categories": [{"id": "c1", "name": "Clothing", "icon": "shirt", "t": 0}],
-  "items": [{"id": "i1", "cat": "c1", "name": "Socks", "qty": 3, "star": false, "done": false, "t": 0}],
+  "categories": [{"id": "c1", "name": "Clothing", "icon": "shirt", "o": 0, "t": 0}],
+  "items": [{"id": "i1", "cat": "c1", "name": "Socks", "qty": 3, "star": false, "done": false, "skip": false, "o": 0, "t": 0}],
   "deleted": {}
 }
 ```
 
-`t` is the time of the last change, in milliseconds. `deleted` remembers removed items for a few months so other devices remove them too. Icons: `doc`, `shirt`, `shoe`, `run`, `bottle`, `aid`, `plug`, `plane`, `umbrella`, `home`, `cam`, `tag`.
+`o` is the position (lower comes first), `skip` marks an item as not needed, and `t` is the time of the last change, in milliseconds. Files saved by version 1.0.0 have no `o` or `skip` and load in their saved order. `deleted` remembers removed items for a few months so other devices remove them too. Icons: `doc`, `shirt`, `shoe`, `run`, `bottle`, `aid`, `plug`, `plane`, `umbrella`, `home`, `cam`, `tag`.
 
 ## Run it locally
 

@@ -17,6 +17,7 @@
   --e3:0 10px 15px -3px var(--sh),0 4px 6px -4px var(--sh);
   --e4:0 20px 25px -5px var(--sh),0 8px 10px -6px var(--sh)}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html{scroll-padding-top:92px;-webkit-text-size-adjust:100%}
 html.lock{overflow:hidden}
 body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.5 "Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;
@@ -244,3 +245,25 @@ fieldset{border:0;padding:0;margin:0 0 14px}
 .dl dt{color:var(--ink2);font-weight:600}.dl dd{margin:0;overflow-wrap:anywhere}
 .empty .btn{margin-top:14px}
 .ver{color:var(--ink3)}
+
+/* v1.1: not needed items, arrange mode */
+.row.skip .nm{color:var(--ink3);text-decoration:line-through;text-decoration-color:var(--ink3)}
+.skiptag{flex:none;padding:2px 8px;border-radius:999px;background:var(--sunk);color:var(--ink2);font-size:12px;font-weight:600;white-space:nowrap}
+.ib.on{background:var(--sunk);color:var(--ink);box-shadow:inset 0 0 0 1px var(--edge)}
+.ib:disabled{opacity:.3;cursor:default}
+.ib.dn .i{rotate:180deg}
+.tbtns{display:flex;gap:10px}
+.btn.on{background:var(--sheet1);color:var(--accent-ink);border-color:var(--sheet2)}
+.arrbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px;padding:12px 14px;border:1px solid var(--edge);border-radius:16px;background:var(--surface);box-shadow:4px 4px 0 var(--sheet1),var(--e1)}
+.arrbar p{flex:1 1 260px;margin:0;color:var(--ink2);font-size:14px}
+.arrbar p .i{width:16px;height:16px;vertical-align:-3px}
+.arr{max-width:760px}
+.arrcard .ch{padding-left:4px}
+.arow{gap:0}
+.arow .nm{padding:12px 6px;min-height:48px;display:flex;align-items:center}
+.anote{margin:0 18px 14px;color:var(--ink3);font-size:14px}
+.grip{cursor:grab;touch-action:none;color:var(--ink2)}
+.dragging{position:relative;z-index:5;background:var(--surface);border-radius:12px;box-shadow:0 0 0 2px var(--indigo),var(--e4)!important}
+.dragging-on,.dragging-on *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
+.catdrag .abody,.catdrag .cbar{display:none}
+@media (max-width:479px){.hide-sm{display:none}.skiptag{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ib{width:40px;height:40px}.rows{padding:0 4px}.tick{gap:10px;padding:6px 4px}.tbtns .btn{padding:0 14px}}

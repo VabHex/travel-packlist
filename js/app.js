@@ -1,7 +1,7 @@
-/* Travel packlist v1.0.0: checklist UI. Sync code lives in sync.js. */
+/* Travel packlist v1.1.0: checklist UI. Sync code lives in sync.js. */
 'use strict';
 (() => {
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const LS = {guest: 'travel-packlist.guest', profile: 'travel-packlist.profile', key: 'travel-packlist.key', ui: 'travel-packlist.ui'};
 const TINT = {doc: 'green', shirt: 'amber', shoe: 'teal', run: 'orange', bottle: 'rose', aid: 'red', plug: 'blue', plane: 'violet', umbrella: 'slate', home: 'emerald', cam: 'indigo', tag: 'indigo'};
 const ICON_NAMES = {doc: 'Documents', shirt: 'Clothing', shoe: 'Shoes', run: 'Sport', bottle: 'Toiletries', aid: 'First aid', plug: 'Electronics', plane: 'Flight', umbrella: 'Weather', home: 'Home', cam: 'Camera', tag: 'Other'};
@@ -24,8 +24,8 @@ const now = () => Date.now();
 function starter(trip) {
   const t = now(), cats = [], items = [];
   for (const [name, icon, list] of STARTER) {
-    const id = uid(); cats.push({id, name, icon, t});
-    for (const it of list) { const [n, s] = Array.isArray(it) ? it : [it, 0]; items.push({id: uid(), cat: id, name: n, qty: 0, star: !!s, done: false, t}); }
+    const id = uid(); cats.push({id, name, icon, o: cats.length, t});
+    list.forEach((it, o) => { const [n, s] = Array.isArray(it) ? it : [it, 0]; items.push({id: uid(), cat: id, name: n, qty: 0, star: !!s, done: false, skip: false, o, t}); });
   }
   return {trip: trip || {name: 'My next trip', depart: '', t}, cats, items, del: {}};
 }
@@ -34,7 +34,15 @@ function lsGet(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); 
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
 const validList = s => s && s.trip && Array.isArray(s.cats) && Array.isArray(s.items);
-function fixList(s) { s.del = s.del && typeof s.del === 'object' ? s.del : {}; return s; }
+function fixList(s) { s.del = s.del && typeof s.del === 'object' ? s.del : {}; return normOrder(s); }
+// Every category and item carries `o`, its position. Lists from v1.0.0 get positions from their array order.
+const byO = (a, b) => a.o - b.o;
+function normOrder(s) {
+  s.cats.forEach((c, n) => { if (!Number.isFinite(c.o)) c.o = n; });
+  s.items.forEach((i, n) => { if (!Number.isFinite(i.o)) i.o = n; });
+  s.cats.sort(byO); s.items.sort(byO);
+  return s;
+}
 
 // ---------- state ----------
 let U = Object.assign({filter: 'all', collapsed: {}}, lsGet(LS.ui) || {});
@@ -77,17 +85,20 @@ const RM = matchMedia('(prefers-reduced-motion: reduce)');
 const fmtTime = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const fmtStamp = ms => { const d = new Date(ms); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${fmtTime(ms)}`; };
 const setWidths = root => { for (const e of root.querySelectorAll('[data-w]')) e.style.width = e.dataset.w + '%'; };
-let q = '', lastCols = 0;
+let q = '', lastCols = 0, arrange = false;
+const nextO = cat => S.items.reduce((m, i) => (i.cat === cat ? Math.max(m, i.o + 1) : m), 0);
 
 function stats() {
-  const per = {}; let done = 0, st = 0, sd = 0, total = 0;
-  for (const c of S.cats) per[c.id] = {n: 0, d: 0};
+  const per = {}; let done = 0, st = 0, sd = 0, total = 0, sk = 0, all = 0;
+  for (const c of S.cats) per[c.id] = {n: 0, d: 0, s: 0};
   for (const i of S.items) {
     const p = per[i.cat]; if (!p) continue;
+    all++;
+    if (i.skip) { p.s++; sk++; continue; }          // "not needed" items don't count towards packing
     p.n++; total++; if (i.done) { p.d++; done++; }
     if (i.star) { st++; if (i.done) sd++; }
   }
-  return {per, total, done, left: total - done, st, sd};
+  return {per, total, done, left: total - done, st, sd, sk, all};
 }
 function fmtDate(iso) { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; }
 function daysTo(iso) {
@@ -118,7 +129,7 @@ function renderSyncPill() {
   b.innerHTML = `<span class="sdot" aria-hidden="true"></span><span>${esc(who + text)}</span><span class="sr">. Open sync settings</span>`;
 }
 function renderHero() {
-  const {total, done, left, st, sd} = stats(), pct = total ? Math.round(done / total * 100) : 0;
+  const {total, done, left, st, sd, sk} = stats(), pct = total ? Math.round(done / total * 100) : 0;
   $('#trip').innerHTML = `${ico('cal')}<span>${esc(S.trip.name || 'My next trip')}${S.trip.depart ? ' · ' + fmtDate(S.trip.depart) : ''}</span><span class="sr">. Edit trip details</span>`;
   $('#count').innerHTML = `${done} / ${total}<small>items packed</small>`;
   const r = $('#ready'); r.classList.toggle('ok', total > 0 && !left);
@@ -127,6 +138,7 @@ function renderHero() {
   const b = $('#bar'); b.setAttribute('aria-valuenow', pct); b.classList.toggle('full', total > 0 && !left);
   b.firstElementChild.style.width = pct + '%';
   $('#pills').innerHTML = (st ? `<span class="pill${sd === st ? ' ok' : ''}">${ico('star')}Essentials: <b>${sd} of ${st}</b> packed</span>` : '')
+    + (sk ? `<span class="pill">${ico('ban')}<b>${sk}</b> not needed</span>` : '')
     + `<button type="button" class="pill" data-act="trip">${ico('cal')}${S.trip.depart ? `Departs <b>${fmtDate(S.trip.depart)}</b>` : 'Add departure date'}</button>`;
   renderSyncPill();
 }
@@ -139,28 +151,31 @@ function renderChips() {
   }).join('');
 }
 function row(i, pfx) {
-  return `<li class="row${i.done ? ' done' : ''}"><label class="tick"><input type="checkbox" data-act="toggle" data-id="${i.id}" data-fk="${pfx}:${i.id}"${i.done ? ' checked' : ''}>`
+  return `<li class="row${i.done ? ' done' : ''}${i.skip ? ' skip' : ''}"><label class="tick"><input type="checkbox" data-act="toggle" data-id="${i.id}" data-fk="${pfx}:${i.id}"${i.done ? ' checked' : ''}>`
     + `<span class="box" aria-hidden="true">${ico('check')}</span><span class="nm">${esc(i.name)}</span>`
     + (i.star ? `<span class="star" title="Essential">${ico('star')}<span class="sr">, essential</span></span>` : '')
-    + (i.qty ? `<span class="qty"><span class="sr">quantity </span>×${i.qty}</span>` : '') + '</label>'
+    + (i.qty ? `<span class="qty"><span class="sr">quantity </span>×${i.qty}</span>` : '')
+    + (i.skip ? '<span class="skiptag"><span class="sr">, </span>Not needed</span>' : '') + '</label>'
+    + (pfx === 't' ? `<button type="button" class="ib${i.skip ? ' on' : ''}" data-act="skip" data-id="${i.id}" data-fk="s:${i.id}" aria-pressed="${!!i.skip}" aria-label="Not needed this trip: ${esc(i.name)}" title="Not needed this trip">${ico('ban')}</button>` : '')
     + (pfx === 't' ? `<button type="button" class="ib" data-act="edit" data-id="${i.id}" data-fk="e:${i.id}" aria-label="Edit ${esc(i.name)}">${ico('pencil')}</button>` : '') + '</li>';
 }
 function renderSeg() {
-  const {total, done, left} = stats(), n = {all: total, todo: left, done};
+  const {all, done, left} = stats(), n = {all, todo: left, done};
   for (const b of document.querySelectorAll('#seg button')) {
     b.setAttribute('aria-pressed', b.dataset.f === U.filter);
     b.querySelector('.n').textContent = n[b.dataset.f];
   }
 }
 function renderList() {
+  if (arrange) return renderArrange();
   const f = U.filter, ql = q.trim().toLowerCase(), {per} = stats(), cards = [];
   for (const c of S.cats) {
-    const vis = S.items.filter(i => i.cat === c.id && (f === 'all' || (f === 'todo' ? !i.done : i.done)) && (!ql || i.name.toLowerCase().includes(ql)));
+    const vis = S.items.filter(i => i.cat === c.id && (f === 'all' || (f === 'todo' ? !i.done && !i.skip : i.done)) && (!ql || i.name.toLowerCase().includes(ql)));
     if ((ql || f !== 'all') && !vis.length) continue;
-    const {n, d} = per[c.id], open = !U.collapsed[c.id] || !!ql, pct = n ? Math.round(d / n * 100) : 0;
+    const {n, d, s: sk} = per[c.id], open = !U.collapsed[c.id] || !!ql, pct = n ? Math.round(d / n * 100) : 0;
     cards.push({w: (open ? n : 0) + 3, h: `<section class="card ${tint(c)}" id="c-${c.id}" aria-labelledby="h-${c.id}">
       <div class="ch"><h3><button type="button" class="ctog" data-act="collapse" data-cat="${c.id}" data-fk="c:${c.id}" aria-expanded="${open}" aria-controls="b-${c.id}">
-        <span class="ic">${ico(iconOf(c))}</span><span class="tx"><span class="cn" id="h-${c.id}">${esc(c.name)}</span><span class="cc${n && d === n ? ' ok' : ''}">${n && d === n ? 'All packed' : `${d} of ${n} packed`}</span></span>
+        <span class="ic">${ico(iconOf(c))}</span><span class="tx"><span class="cn" id="h-${c.id}">${esc(c.name)}</span><span class="cc${n && d === n ? ' ok' : ''}">${n && d === n ? 'All packed' : `${d} of ${n} packed`}${sk ? ` · ${sk} not needed` : ''}</span></span>
         <span class="chev">${ico('chev')}</span></button></h3>
         <button type="button" class="ib" data-act="editcat" data-cat="${c.id}" data-fk="m:${c.id}" aria-label="Edit ${esc(c.name)} category">${ico('more')}</button></div>
       <div class="cbar" aria-hidden="true"><i data-w="${pct}"></i></div>
@@ -188,10 +203,120 @@ function renderList() {
   g.innerHTML = html; setWidths(g);
   renderSeg();
 }
+// ---------- arrange mode: reorder categories and items ----------
+function arow(i, k, n) {
+  const nm = esc(i.name);
+  return `<li class="row arow${i.done ? ' done' : ''}${i.skip ? ' skip' : ''}" data-sid="${i.id}">`
+    + `<button type="button" class="ib grip" data-grip="item" data-id="${i.id}" data-fk="g:${i.id}" aria-label="Move ${nm}. Drag, or press the up and down arrow keys">${ico('grip')}</button>`
+    + `<span class="nm">${nm}</span>`
+    + `<button type="button" class="ib" data-act="mv" data-kind="item" data-id="${i.id}" data-dir="-1" data-fk="u:${i.id}" aria-label="Move ${nm} up"${k === 0 ? ' disabled' : ''}>${ico('up')}</button>`
+    + `<button type="button" class="ib dn" data-act="mv" data-kind="item" data-id="${i.id}" data-dir="1" data-fk="d:${i.id}" aria-label="Move ${nm} down"${k === n - 1 ? ' disabled' : ''}>${ico('up')}</button></li>`;
+}
+function renderArrange() {
+  const g = $('#cgrid');
+  g.style.setProperty('--cols', 1);
+  g.innerHTML = '<div class="arr" id="arrlist">' + S.cats.map((c, k) => {
+    const its = S.items.filter(i => i.cat === c.id), open = !U.collapsed[c.id], nm = esc(c.name);
+    return `<section class="card arrcard ${tint(c)}" id="c-${c.id}" data-sid="${c.id}" aria-labelledby="h-${c.id}">
+      <div class="ch"><button type="button" class="ib grip" data-grip="cat" data-id="${c.id}" data-fk="g:${c.id}" aria-label="Move ${nm} category. Drag, or press the up and down arrow keys">${ico('grip')}</button>
+        <h3><button type="button" class="ctog" data-act="collapse" data-cat="${c.id}" data-fk="c:${c.id}" aria-expanded="${open}" aria-controls="b-${c.id}">
+          <span class="ic">${ico(iconOf(c))}</span><span class="tx"><span class="cn" id="h-${c.id}">${nm}</span><span class="cc">${plural(its.length, 'item')}</span></span><span class="chev">${ico('chev')}</span></button></h3>
+        <button type="button" class="ib" data-act="mv" data-kind="cat" data-id="${c.id}" data-dir="-1" data-fk="u:${c.id}" aria-label="Move ${nm} up"${k === 0 ? ' disabled' : ''}>${ico('up')}</button>
+        <button type="button" class="ib dn" data-act="mv" data-kind="cat" data-id="${c.id}" data-dir="1" data-fk="d:${c.id}" aria-label="Move ${nm} down"${k === S.cats.length - 1 ? ' disabled' : ''}>${ico('up')}</button></div>
+      <div class="abody" id="b-${c.id}"${open ? '' : ' hidden'}>${its.length ? `<ul class="rows" data-cat="${c.id}">${its.map((i, j) => arow(i, j, its.length)).join('')}</ul>` : '<p class="anote">No items</p>'}</div>
+    </section>`;
+  }).join('') + '</div>';
+  if (!S.cats.length) g.innerHTML = '<div class="empty"><b>Nothing to arrange</b>Add a category first.</div>';
+  renderSeg();
+}
+function setOrder(list, ids) {
+  const t = now(), pos = new Map(ids.map((id, n) => [id, n]));
+  let changed = false;
+  for (const x of list) if (pos.has(x.id) && x.o !== pos.get(x.id)) { x.o = pos.get(x.id); x.t = t; changed = true; }
+  list.sort(byO);
+  return changed;
+}
+function reorder(kind, ids) {
+  const list = kind === 'cat' ? S.cats : S.items;
+  if (setOrder(list, ids)) { save(); renderHero(); renderChips(); renderRemain(); }
+}
+function move(kind, id, dir) {
+  const ref = kind === 'cat' ? null : itemOf(id);
+  const ids = (kind === 'cat' ? S.cats : S.items.filter(i => ref && i.cat === ref.cat)).map(x => x.id);
+  const k = ids.indexOf(id), j = k + dir;
+  if (k < 0 || j < 0 || j >= ids.length) return false;
+  [ids[k], ids[j]] = [ids[j], ids[k]];
+  reorder(kind, ids);
+  return true;
+}
+function setArrange(on) {
+  arrange = on;
+  $('#tools').hidden = on; $('#arrbar').hidden = !on; $('#addbtn').hidden = on;
+  const b = $('#arrbtn'); b.setAttribute('aria-pressed', on); b.classList.toggle('on', on);
+  renderList();
+  if (on) $('#arrbar').scrollIntoView({block: 'nearest', behavior: RM.matches ? 'auto' : 'smooth'});
+}
+// Drag with mouse, pen or finger. The dragged entry stays put in the DOM (so the pointer stays
+// captured) and its neighbours swap around it as the pointer crosses their midpoints.
+let drag = null;
+const sibling = (el, dir) => { let x = dir < 0 ? el.previousElementSibling : el.nextElementSibling; while (x && !x.dataset.sid) x = dir < 0 ? x.previousElementSibling : x.nextElementSibling; return x; };
+const mid = x => { const r = x.getBoundingClientRect(); return r.top + r.height / 2; };
+function placeDrag() {
+  const {el, y} = drag;
+  let p = sibling(el, -1), n = sibling(el, 1);
+  while (p && y < mid(p)) { el.after(p); p = sibling(el, -1); }
+  while (n && y > mid(n)) { el.before(n); n = sibling(el, 1); }
+}
+function endDrag() {
+  if (!drag) return;
+  const {el, box, kind, raf} = drag;
+  cancelAnimationFrame(raf); drag = null;
+  el.classList.remove('dragging'); box.classList.remove('catdrag'); document.body.classList.remove('dragging-on');
+  reorder(kind, [...box.children].filter(x => x.dataset.sid).map(x => x.dataset.sid));
+  keepFocus(renderList);
+}
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest('[data-grip]');
+  if (!h || !arrange || drag || e.button > 0) return;
+  e.preventDefault();
+  const el = h.closest('[data-sid]'), box = el.parentElement, kind = h.dataset.grip;
+  if (kind === 'cat') {                     // fold item lists away while moving whole categories
+    const before = el.getBoundingClientRect().top;
+    box.classList.add('catdrag');
+    window.scrollBy(0, el.getBoundingClientRect().top - before);
+  }
+  try { h.setPointerCapture(e.pointerId); } catch (err) { /* not supported */ }
+  h.focus({preventScroll: true});
+  el.classList.add('dragging'); document.body.classList.add('dragging-on');
+  drag = {el, box, kind, y: e.clientY, y0: e.clientY, moved: false, pid: e.pointerId, raf: 0};
+  const edge = 56, step = () => {             // once moving, scroll the page while holding near the top or bottom
+    if (!drag) return;
+    if (!drag.moved) { drag.raf = requestAnimationFrame(step); return; }
+    const y = drag.y, dy = y < edge ? -Math.ceil((edge - y) / 5) : y > innerHeight - edge ? Math.ceil((y - innerHeight + edge) / 5) : 0;
+    if (dy) { window.scrollBy(0, dy); placeDrag(); }
+    drag.raf = requestAnimationFrame(step);
+  };
+  drag.raf = requestAnimationFrame(step);
+});
+document.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  e.preventDefault(); drag.y = e.clientY;
+  if (Math.abs(drag.y - drag.y0) > 4) drag.moved = true;
+  placeDrag();
+}, {passive: false});
+document.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.pid) endDrag(); });
+document.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.pid) endDrag(); });
+document.addEventListener('keydown', e => {
+  const h = e.target.closest && e.target.closest('[data-grip]');
+  if (!h || !arrange || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  if (move(h.dataset.grip, h.dataset.id, e.key === 'ArrowUp' ? -1 : 1)) keepFocus(renderList);
+});
+
 function renderRemain() {
   const {left, total} = stats(), rc = $('#rcount');
   rc.textContent = left; rc.classList.toggle('ok', total > 0 && !left);
-  const todo = S.items.filter(i => !i.done && catOf(i.cat)), ess = todo.filter(i => i.star);
+  const todo = S.items.filter(i => !i.done && !i.skip && catOf(i.cat)), ess = todo.filter(i => i.star);
   let html = '';
   if (!total) html = `<div class="rdone"><b>Nothing on the list yet</b>Add items and they will show here until packed.</div>`;
   else if (!left) html = `<div class="rdone k-green"><div class="ic">${ico('check')}</div><b>All packed</b>Have a great trip.</div>`;
@@ -303,8 +428,12 @@ function showErr(e) {
   const msg = (e && e.message) || String(e), err = dlg.open && dlg.querySelector('.err');
   if (err) { err.textContent = msg; err.hidden = false; } else toast(msg);
 }
+// Close on a backdrop click only when the press also started on the backdrop, so that
+// selecting text in a field and releasing the mouse outside the dialog does not close it.
+let downOnBackdrop = false;
+dlg.addEventListener('pointerdown', e => { downOnBackdrop = e.target === dlg; });
 dlg.addEventListener('click', e => {
-  if (e.target === dlg) return closeDlg();
+  if (e.target === dlg) { if (downOnBackdrop) closeDlg(); downOnBackdrop = false; return; }
   const b = e.target.closest('[data-dact],[data-step]'); if (!b || !dctx) return;
   if (b.dataset.step) { const inp = dlg.querySelector('[name=qty]'); inp.value = Math.max(0, Math.min(99, (parseInt(inp.value, 10) || 0) + Number(b.dataset.step))) || ''; return; }
   const act = b.dataset.dact;
@@ -320,7 +449,7 @@ dlg.addEventListener('submit', e => {
 const actions = (okLabel, extra = '') => `<p class="err" role="alert" hidden></p><div class="dact">${extra}<span class="sp"></span><button type="button" class="btn ghost" data-dact="cancel">Cancel</button><button type="submit" class="btn">${okLabel}</button></div>`;
 
 function openItem(id, catId) {
-  if (!S.cats.length) { S.cats.push({id: uid(), name: 'General', icon: 'tag', t: now()}); save(); renderAll(); }
+  if (!S.cats.length) { S.cats.push({id: uid(), name: 'General', icon: 'tag', o: 0, t: now()}); save(); renderAll(); }
   const it = id ? itemOf(id) : {name: '', qty: 0, star: false, cat: catId || S.cats[0].id};
   if (!it) return;
   const opts = S.cats.map(c => `<option value="${c.id}"${c.id === it.cat ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
@@ -329,13 +458,18 @@ function openItem(id, catId) {
     <div class="frow"><label class="fld"><span>Category</span><select name="cat">${opts}</select></label>
       <div class="fld"><span id="qlab">Quantity</span><div class="step"><button type="button" data-step="-1" aria-label="Decrease quantity">−</button><input name="qty" type="number" inputmode="numeric" min="0" max="99" value="${it.qty || ''}" placeholder="–" aria-labelledby="qlab"><button type="button" data-step="1" aria-label="Increase quantity">+</button></div></div></div>
     <label class="chk"><input type="checkbox" name="star"${it.star ? ' checked' : ''}><span>Essential<small>Essentials show first in Still to pack and get a star.</small></span></label>
+    <label class="chk"><input type="checkbox" name="skip"${it.skip ? ' checked' : ''}><span>Not needed this trip<small>Leaves it on the list but out of the count. Uncheck everything clears it.</small></span></label>
     ${actions(id ? 'Save' : 'Add item', id ? '<button type="button" class="btn danger" data-dact="del">Delete</button>' : '')}`, {
     submit(fd) {
       const name = String(fd.get('name') || '').trim(), cat = String(fd.get('cat'));
       if (!catOf(cat)) throw new Error('That category no longer exists.');
-      const v = {name, cat, qty: Math.max(0, Math.min(99, parseInt(fd.get('qty'), 10) || 0)), star: fd.has('star'), t: now()};
-      if (id) { const cur = itemOf(id); if (!cur) throw new Error('This item was deleted on another device.'); Object.assign(cur, v); }
-      else S.items.push({id: uid(), done: false, ...v});
+      const v = {name, cat, qty: Math.max(0, Math.min(99, parseInt(fd.get('qty'), 10) || 0)), star: fd.has('star'), skip: fd.has('skip'), t: now()};
+      if (v.skip) v.done = false;
+      if (id) {
+        const cur = itemOf(id); if (!cur) throw new Error('This item was deleted on another device.');
+        if (cur.cat !== cat) v.o = nextO(cat);          // moved to another category: goes to its end
+        Object.assign(cur, v); S.items.sort(byO);
+      } else S.items.push({id: uid(), done: false, o: nextO(cat), ...v});
       save(); renderAll();
       if (!id) toast(`Added "${name}" to ${catOf(cat).name}`);
     },
@@ -352,7 +486,7 @@ function openCat(id) {
   const icons = Object.keys(TINT).map(k => `<label class="k-${TINT[k]}"><input type="radio" name="icon" value="${k}"${k === iconOf(c) ? ' checked' : ''} aria-label="${ICON_NAMES[k]}"><span class="ic">${ico(k)}</span></label>`).join('');
   const setAll = done => {
     const s = snapshot(), t = now();
-    S.items.forEach(i => { if (i.cat === id && i.done !== done) { i.done = done; i.t = t; } });
+    S.items.forEach(i => { if (i.cat === id && !i.skip && i.done !== done) { i.done = done; i.t = t; } });
     save(); renderAll(); toast(`${done ? 'Ticked' : 'Unticked'} everything in ${c.name}`, s);
   };
   openDlg(`<h2 id="dlgh">${id ? 'Edit category' : 'New category'}</h2>
@@ -363,7 +497,7 @@ function openCat(id) {
     submit(fd) {
       const name = String(fd.get('name') || '').trim(), icon = String(fd.get('icon') || 'tag');
       if (id) { const cur = catOf(id); if (!cur) throw new Error('This category was deleted on another device.'); Object.assign(cur, {name, icon, t: now()}); save(); keepFocus(renderAll); return; }
-      const nid = uid(); S.cats.push({id: nid, name, icon, t: now()});
+      const nid = uid(); S.cats.push({id: nid, name, icon, o: S.cats.reduce((m, x) => Math.max(m, x.o + 1), 0), t: now()});
       if (U.filter !== 'all') { U.filter = 'all'; saveUI(); }
       save(); renderAll(); retFk = 'a:' + nid;
       const el = document.getElementById('c-' + nid); if (el) el.scrollIntoView({block: 'center', behavior: RM.matches ? 'auto' : 'smooth'});
@@ -513,7 +647,7 @@ async function connectNew(payload, key, keep) {
   lsSet(LS.key, {key, label: payload.profile || ''});
   if (keep) await Sync.rememberDevice(payload); else await Sync.forgetDevice();
   lsDel(LS.profile);
-  if (r.doc) { S = r.doc; sha = r.sha; dirty = false; lastSync = now(); }
+  if (r.doc) { S = normOrder(r.doc); sha = r.sha; dirty = false; lastSync = now(); }
   else { const t = now(); [...S.cats, ...S.items].forEach(x => { x.t = t; }); S.trip.t = t; S.del = {}; sha = null; dirty = true; }
   start(payload, true);
   renderAll();
@@ -588,7 +722,7 @@ function jumpTo(id) {
   let ch = false;
   if (U.collapsed[id]) { delete U.collapsed[id]; ch = true; }
   if (q) { q = ''; $('#q').value = ''; ch = true; }
-  if (U.filter !== 'all' && !S.items.some(i => i.cat === id && (U.filter === 'todo' ? !i.done : i.done))) { U.filter = 'all'; ch = true; }
+  if (U.filter !== 'all' && !S.items.some(i => i.cat === id && (U.filter === 'todo' ? !i.done && !i.skip : i.done))) { U.filter = 'all'; ch = true; }
   if (ch) { saveUI(); renderList(); }
   const el = document.getElementById('c-' + id); if (!el) return;
   el.scrollIntoView({behavior: RM.matches ? 'auto' : 'smooth', block: 'start'});
@@ -596,7 +730,7 @@ function jumpTo(id) {
   el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
 }
 function copyRemaining() {
-  const todo = S.items.filter(i => !i.done && catOf(i.cat));
+  const todo = S.items.filter(i => !i.done && !i.skip && catOf(i.cat));
   if (!todo.length) return toast('Nothing left to pack');
   let txt = `Still to pack (${todo.length})`;
   for (const c of S.cats) {
@@ -611,7 +745,7 @@ let later = 0;
 document.addEventListener('change', e => {
   const t = e.target; if (t.dataset.act !== 'toggle') return;
   const i = itemOf(t.dataset.id); if (!i) return;
-  i.done = t.checked; i.t = now(); save();
+  i.done = t.checked; if (i.done) i.skip = false; i.t = now(); save();
   const fromRemain = t.dataset.fk.startsWith('r:'), li = t.closest('li');
   li.classList.toggle('done', i.done);
   renderHero(); renderChips(); renderBanner();
@@ -628,7 +762,7 @@ document.addEventListener('submit', e => {
   const f = e.target; if (!f.classList.contains('add')) return;
   e.preventDefault();
   const inp = f.querySelector('input'), name = inp.value.trim(); if (!name || !catOf(f.dataset.cat)) return;
-  S.items.push({id: uid(), cat: f.dataset.cat, name: name.slice(0, 120), qty: 0, star: false, done: false, t: now()}); save();
+  S.items.push({id: uid(), cat: f.dataset.cat, name: name.slice(0, 120), qty: 0, star: false, done: false, skip: false, o: nextO(f.dataset.cat), t: now()}); save();
   keepFocus(() => { renderList(); renderRemain(); renderHero(); renderChips(); renderBanner(); });
   toast(`Added "${name}"`);
 });
@@ -640,6 +774,24 @@ document.addEventListener('click', e => {
   else if (act === 'editcat') openCat(cat);
   else if (act === 'newcat') openCat(null);
   else if (act === 'edit') openItem(id);
+  else if (act === 'skip') {
+    const i = itemOf(id); if (!i) return;
+    const s = snapshot(); i.skip = !i.skip; if (i.skip) i.done = false; i.t = now(); save();
+    keepFocus(renderAll);
+    toast(i.skip ? `"${i.name}" marked not needed` : `"${i.name}" is needed again`, s);
+  }
+  else if (act === 'arrange') setArrange(!arrange);
+  else if (act === 'mv') {
+    const fk = b.dataset.fk, kind = b.dataset.kind;
+    if (!move(kind, id, Number(b.dataset.dir))) return;
+    renderList();
+    const el = document.querySelector(`[data-fk="${fk}"]:not([disabled])`) || document.querySelector(`[data-fk="g:${id}"]`);
+    if (el) { el.focus({preventScroll: true}); el.scrollIntoView({block: 'nearest'}); }
+  }
+  else if (act === 'foldall' || act === 'openall') {
+    for (const c of S.cats) { if (act === 'foldall') U.collapsed[c.id] = 1; else delete U.collapsed[c.id]; }
+    saveUI(); renderList();
+  }
   else if (act === 'additem') openItem(null);
   else if (act === 'filter') { U.filter = b.dataset.f; saveUI(); keepFocus(renderList); }
   else if (act === 'trip') openTrip();
@@ -648,8 +800,9 @@ document.addEventListener('click', e => {
   else if (act === 'closeremain') { sheet = false; syncSheet('close'); }
   else if (act === 'copy') copyRemaining();
   else if (act === 'uncheckall') {
-    if (!S.items.some(i => i.done)) return toast('Nothing is ticked yet');
-    const s = snapshot(), t = now(); S.items.forEach(i => { if (i.done) { i.done = false; i.t = t; } }); save(); renderAll(); toast('Unticked every item', s);
+    if (!S.items.some(i => i.done || i.skip)) return toast('Nothing is ticked yet');
+    const s = snapshot(), t = now(); S.items.forEach(i => { if (i.done || i.skip) { i.done = false; i.skip = false; i.t = t; } }); save(); renderAll();
+    toast('Unticked every item and cleared not needed marks', s);
   }
   else if (act === 'reset') confirmDlg('Restore the starter list?', 'This replaces your categories and items with the starter list. Your trip name and date stay. You can undo straight after.', 'Restore', () => {
     const s = snapshot(); S = starter(S.trip); save(); renderAll(); toast('Starter list restored', s);

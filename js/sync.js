@@ -180,8 +180,8 @@
     return {
       format: 'travel-packlist', version: 1, updated: new Date().toISOString(),
       trip: {name: s.trip.name, depart: s.trip.depart, t: s.trip.t || 0},
-      categories: s.cats.map(c => ({id: c.id, name: c.name, icon: c.icon, t: c.t || 0})),
-      items: s.items.map(i => ({id: i.id, cat: i.cat, name: i.name, qty: i.qty || 0, star: !!i.star, done: !!i.done, t: i.t || 0})),
+      categories: s.cats.map((c, n) => ({id: c.id, name: c.name, icon: c.icon, o: Number.isFinite(c.o) ? c.o : n, t: c.t || 0})),
+      items: s.items.map((i, n) => ({id: i.id, cat: i.cat, name: i.name, qty: i.qty || 0, star: !!i.star, done: !!i.done, skip: !!i.skip, o: Number.isFinite(i.o) ? i.o : n, t: i.t || 0})),
       deleted: s.del || {}
     };
   }
@@ -189,10 +189,11 @@
     if (!d || d.format !== 'travel-packlist') throw new SyncError('format', 'The file in the repository is not a Travel packlist file.');
     const ids = new Set();
     const id = v => { const x = str(v, 40); return /^[A-Za-z0-9_-]+$/.test(x) && !ids.has(x) ? (ids.add(x), x) : null; };
-    const cats = (Array.isArray(d.categories) ? d.categories : []).map(c => ({id: id(c.id), name: str(c.name, 60) || 'Untitled', icon: str(c.icon, 20) || 'tag', t: num(c.t)})).filter(c => c.id);
+    const ord = (v, n) => (Number.isFinite(v) ? v : n);   // files from v1.0.0 have no order field
+    const cats = (Array.isArray(d.categories) ? d.categories : []).map((c, n) => ({id: id(c.id), name: str(c.name, 60) || 'Untitled', icon: str(c.icon, 20) || 'tag', o: ord(c.o, n), t: num(c.t)})).filter(c => c.id);
     const catIds = new Set(cats.map(c => c.id));
-    const items = (Array.isArray(d.items) ? d.items : []).map(i => ({id: id(i.id), cat: str(i.cat, 40), name: str(i.name, 120) || 'Untitled',
-      qty: Math.min(99, num(i.qty)), star: !!i.star, done: !!i.done, t: num(i.t)})).filter(i => i.id && catIds.has(i.cat));
+    const items = (Array.isArray(d.items) ? d.items : []).map((i, n) => ({id: id(i.id), cat: str(i.cat, 40), name: str(i.name, 120) || 'Untitled',
+      qty: Math.min(99, num(i.qty)), star: !!i.star, done: !!i.done, skip: !!i.skip, o: ord(i.o, n), t: num(i.t)})).filter(i => i.id && catIds.has(i.cat));
     const del = {};
     if (d.deleted && typeof d.deleted === 'object') for (const [k, v] of Object.entries(d.deleted)) if (/^[A-Za-z0-9_-]{1,40}$/.test(k)) del[k] = num(v);
     const trip = d.trip || {};
@@ -218,8 +219,10 @@
       for (const y of b) if (!seen.has(y.id) && !(del[y.id] >= (y.t || 0))) out.push({...y});
       return out;
     };
-    const cats = list(local.cats, remote.cats), catIds = new Set(cats.map(c => c.id));
-    const items = list(local.items, remote.items).filter(i => catIds.has(i.cat));
+    // `o` is each entry's position; the newer edit carries it, so reordering syncs too
+    const byO = (x, y) => (x.o || 0) - (y.o || 0);
+    const cats = list(local.cats, remote.cats).sort(byO), catIds = new Set(cats.map(c => c.id));
+    const items = list(local.items, remote.items).filter(i => catIds.has(i.cat)).sort(byO);
     const trip = (remote.trip.t || 0) > (local.trip.t || 0) ? {...remote.trip} : {...local.trip};
     return {trip, cats, items, del};
   }
