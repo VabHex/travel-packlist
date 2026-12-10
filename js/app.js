@@ -1,7 +1,7 @@
-/* Travel packlist v1.1.0: checklist UI. Sync code lives in sync.js. */
+/* Travel packlist v1.2.0: checklist UI. Sync code lives in sync.js. */
 'use strict';
 (() => {
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const LS = {guest: 'travel-packlist.guest', profile: 'travel-packlist.profile', key: 'travel-packlist.key', ui: 'travel-packlist.ui'};
 const TINT = {doc: 'green', shirt: 'amber', shoe: 'teal', run: 'orange', bottle: 'rose', aid: 'red', plug: 'blue', plane: 'violet', umbrella: 'slate', home: 'emerald', cam: 'indigo', tag: 'indigo'};
 const ICON_NAMES = {doc: 'Documents', shirt: 'Clothing', shoe: 'Shoes', run: 'Sport', bottle: 'Toiletries', aid: 'First aid', plug: 'Electronics', plane: 'Flight', umbrella: 'Weather', home: 'Home', cam: 'Camera', tag: 'Other'};
@@ -596,7 +596,7 @@ function syncUnlock() {
     <div class="dact"><button type="button" class="btn ghost" data-dact="forget">Forget this device</button><span class="sp"></span><button type="button" class="btn ghost" data-dact="cancel">Cancel</button><button type="submit" class="btn">Unlock</button></div>`, {
     async submit(fd) {
       const p = await Sync.openAccessKey(rec.key, String(fd.get('pass') || ''));
-      await Sync.checkRepo(p);
+      try { await Sync.checkRepo(p); } catch (e) { if (e.code !== 'offline') throw e; }   // offline: unlock now, sync later
       if (fd.has('remember')) await Sync.rememberDevice(p);
       start(p);
       toast('Sync unlocked');
@@ -819,6 +819,9 @@ $('#ver').textContent = 'v' + VERSION;
 renderAll(); syncSheet();
 const ro = new ResizeObserver(() => { if (($('#cgrid').clientWidth >= 700 ? 2 : 1) !== lastCols) keepFocus(renderList); });
 ro.observe($('#cgrid'));
+// Offline: keep the app's files on the device, and sync as soon as the connection returns.
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+window.addEventListener('online', () => { if (mode === 'on') { syncErr = null; dirty ? flush() : refresh(); } });
 // Reconnect a device that chose "stay unlocked".
 if (mode === 'locked' && !FRAMED && window.crypto && crypto.subtle) {
   Sync.recallDevice().then(p => { if (p && mode === 'locked') start(p); });

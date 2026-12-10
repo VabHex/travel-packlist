@@ -4,7 +4,7 @@ A packing checklist for trips that works on phones, tablets and computers. Tick 
 
 **Open the app:** https://vabhex.github.io/travel-packlist/
 
-Version 1.1.0, updated 10/12/2026.
+Version 1.2.0, updated 11/12/2026.
 
 ## Features
 
@@ -17,6 +17,12 @@ Version 1.1.0, updated 10/12/2026.
 - Trip name, departure date and countdown.
 - Light and dark themes, keyboard friendly, screen-reader labels, and reduced motion when your device asks for it.
 - Starts with a short generic list. Make it your own.
+
+## Offline use
+
+After the first visit the app works with no connection, for as long as you like: its files are kept on the device by a service worker, and your list is kept in the browser. With sync on, changes made offline are saved on the device and sent to GitHub when the connection returns; edits made on other devices meanwhile are merged item by item.
+
+For best results install it: on iPad or iPhone, Safari > Share > **Add to Home Screen**; on Android, Chrome > menu > **Install app** (or **Add to Home screen**). Open it once while online after installing. Connecting sync for the first time needs a connection; after that you can unlock and edit offline.
 
 ## Privacy
 
